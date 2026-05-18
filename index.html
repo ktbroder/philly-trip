@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Philly Trip Map</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+  html, body { margin: 0; padding: 0; height: 100%; font-family: -apple-system, Arial, sans-serif; }
+  #map { height: 100vh; width: 100%; }
+
+  .legend {
+    background: white;
+    padding: 10px 12px;
+    border: 1px solid #ccc;
+    border-radius: 6px;
+    font-size: 13px;
+    box-shadow: 0 1px 4px rgba(0,0,0,0.15);
+    line-height: 1.6;
+  }
+  .legend-row { display: flex; align-items: center; }
+  .legend-dot {
+    display: inline-block;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    margin-right: 8px;
+    border: 2px solid white;
+    box-shadow: 0 0 0 1px #999;
+  }
+
+  /* Day filter bar */
+  .day-filter {
+    background: white;
+    padding: 8px 10px;
+    border: 1px solid #ccc;
+    border-radius: 6px;
+    box-shadow: 0 1px 4px rgba(0,0,0,0.15);
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    font-size: 13px;
+  }
+  .day-filter button {
+    border: 1px solid #bbb;
+    background: white;
+    padding: 5px 10px;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 12px;
+    font-weight: 500;
+    color: #333;
+    font-family: inherit;
+  }
+  .day-filter button:hover { background: #f3f3f3; }
+  .day-filter button.active { color: white; border-color: transparent; }
+  .day-filter button.active.all { background: #555; }
+  .day-filter button.active.Sat { background: #5e3c99; }
+  .day-filter button.active.Sun { background: #1b9e77; }
+  .day-filter button.active.Mon { background: #d95f02; }
+  .day-filter button.active.none { background: #999; }
+
+  /* Popup */
+  .popup-name { font-weight: bold; font-size: 14px; }
+  .popup-cat { color: #666; font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; margin: 2px 0 4px; }
+  .popup-note { font-size: 12px; color: #444; margin-top: 4px; font-style: italic; }
+  .popup-schedule {
+    margin: 6px 0;
+    padding: 6px 8px;
+    background: #fff8dc;
+    border-left: 3px solid #d4a017;
+    font-size: 12px;
+  }
+  .popup-schedule .day-chip {
+    display: inline-block;
+    padding: 1px 5px;
+    border-radius: 3px;
+    color: white;
+    font-size: 10px;
+    font-weight: bold;
+    margin-right: 4px;
+  }
+
+  /* Label (always on) */
+  .place-label {
+    background: rgba(255,255,255,0.96);
+    border: 1px solid #999;
+    border-radius: 3px;
+    padding: 3px 6px;
+    font-size: 12px;
+    color: #222;
+    box-shadow: 0 1px 2px rgba(0,0,0,0.1);
+    white-space: nowrap;
+    line-height: 1.3;
+  }
+  .place-label::before { display: none !important; }
+  .place-label .pname { font-weight: 600; }
+  .place-label .pwhen {
+    display: block;
+    font-size: 10px;
+    color: #555;
+    margin-top: 1px;
+  }
+  .place-label .day-chip {
+    display: inline-block;
+    padding: 0 4px;
+    border-radius: 2px;
+    color: white;
+    font-size: 9px;
+    font-weight: bold;
+    margin-right: 3px;
+    vertical-align: 1px;
+  }
+  .day-chip.Sat { background: #5e3c99; }
+  .day-chip.Sun { background: #1b9e77; }
+  .day-chip.Mon { background: #d95f02; }
+  .day-chip.none { background: #999; }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<script>
+  var places = [
+    // Hotel & Train (orange dots, visited multiple days)
+    { name: "Ritz-Carlton (hotel)", lat: 39.9520, lng: -75.1638, cat: "Hotel", color: "#ff7f0e", addr: "10 S Broad St",
+      schedule: "Base for the whole trip — bag drop Sat, freshen up Sun, bags out Mon",
+      days: ["Sat","Sun","Mon"] },
+    { name: "30th Street Station", lat: 39.9566, lng: -75.1820, cat: "Train Station", color: "#ff7f0e", addr: "2955 Market St",
+      schedule: "Sat 11:17am — arrive · Mon 3:15pm — depart",
+      days: ["Sat","Mon"] },
+
+    // Should Do (red)
+    { name: "Franklin Institute", lat: 39.9582, lng: -75.1731, cat: "Should Do", color: "#d62728", addr: "222 N 20th St",
+      schedule: "Sun 9:30am–12:00pm",
+      days: ["Sun"] },
+    { name: "U.S. Mint", lat: 39.9530, lng: -75.1490, cat: "Should Do", color: "#d62728", addr: "151 N Independence Mall E",
+      schedule: "Sat 2:00–3:00pm",
+      days: ["Sat"] },
+    { name: "Museum of the American Revolution", lat: 39.9474, lng: -75.1457, cat: "Should Do", color: "#d62728", addr: "101 S 3rd St",
+      schedule: "Sun 2:00–3:30pm",
+      days: ["Sun"] },
+    { name: "Liberty Bell / Independence Hall", lat: 39.9489, lng: -75.1500, cat: "Should Do", color: "#d62728", addr: "526 Market St",
+      schedule: "Sat 3:00–4:30pm (Liberty Bell 3:00, Independence Hall timed-ticket 3:30 tour)",
+      days: ["Sat"] },
+
+    // If Time/Weather Permitting (blue)
+    { name: "Franklin Square", lat: 39.9554, lng: -75.1502, cat: "If Time/Weather Permitting", color: "#1f77b4", addr: "200 N 6th St",
+      schedule: "Mon 10:30–11:45am (carousel + mini-golf, weather permitting)",
+      days: ["Mon"] },
+    { name: "Magic Gardens", lat: 39.9413, lng: -75.1573, cat: "If Time/Weather Permitting", color: "#1f77b4", addr: "1020 South St",
+      schedule: "Sun 3:30–5:00pm",
+      days: ["Sun"] },
+    { name: "Spruce Street Harbor Park", lat: 39.9438, lng: -75.1404, cat: "If Time/Weather Permitting", color: "#1f77b4", addr: "301 S Christopher Columbus Blvd",
+      schedule: "Backup option Mon morning if weather clears (swap for Franklin Square)",
+      days: [] },
+
+    // Food (green) — all anchored by reservation or itinerary slot
+    { name: "Pizza Beddia", lat: 39.9706, lng: -75.1326, cat: "Food", color: "#2ca02c", addr: "1313 N Lee St, Fishtown",
+      schedule: "Sun 6:30pm — dinner reservation",
+      days: ["Sun"] },
+    { name: "Parc", lat: 39.9491, lng: -75.1719, cat: "Food", color: "#2ca02c", addr: "227 S 18th St",
+      schedule: "Sun 12:15pm — lunch reservation",
+      days: ["Sun"] },
+    { name: "Sarcone's", lat: 39.9416, lng: -75.1574, cat: "Food", color: "#2ca02c", addr: "758 S 9th St",
+      schedule: "Sat 12:15–1:30pm — lunch (cheesesteaks)",
+      days: ["Sat"] },
+    { name: "Reading Terminal Market", lat: 39.9533, lng: -75.1593, cat: "Food", color: "#2ca02c", addr: "51 N 12th St",
+      schedule: "Mon 12:00–1:15pm — lunch",
+      days: ["Mon"] },
+    { name: "Franklin Fountain", lat: 39.9499, lng: -75.1432, cat: "Food", color: "#2ca02c", addr: "116 Market St",
+      schedule: "Mon 1:30–2:00pm — ice cream (final treat before the train)",
+      days: ["Mon"] }
+  ];
+
+  // Compute bounds
+  var lats = places.map(function(p) { return p.lat; });
+  var lngs = places.map(function(p) { return p.lng; });
+  var bounds = [[Math.min.apply(null, lats), Math.min.apply(null, lngs)],
+                [Math.max.apply(null, lats), Math.max.apply(null, lngs)]];
+
+  var map = L.map('map').fitBounds(bounds, { padding: [40, 40] });
+
+  L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
+    subdomains: 'abcd',
+    maxZoom: 20
+  }).addTo(map);
+
+  // Build day chips HTML for a place
+  function dayChips(days) {
+    if (!days || days.length === 0) {
+      return '<span class="day-chip none">—</span>';
+    }
+    return days.map(function(d) {
+      return '<span class="day-chip ' + d + '">' + d + '</span>';
+    }).join('');
+  }
+
+  // Create markers and labels, store for filtering
+  var markers = [];
+
+  places.forEach(function(p) {
+    var marker = L.circleMarker([p.lat, p.lng], {
+      radius: 11,
+      fillColor: p.color,
+      color: '#fff',
+      weight: 3,
+      opacity: 1,
+      fillOpacity: 1
+    }).addTo(map);
+
+    // Popup
+    var popupHtml = '<div class="popup-name">' + p.name + '</div>' +
+                    '<div class="popup-cat">' + p.cat + '</div>' +
+                    '<div>' + p.addr + '</div>';
+    if (p.schedule) {
+      popupHtml += '<div class="popup-schedule">' + dayChips(p.days) + p.schedule + '</div>';
+    }
+    popupHtml += '<div style="margin-top:6px;"><a href="https://www.google.com/maps/search/?api=1&query=' +
+                 encodeURIComponent(p.name + ', Philadelphia, PA') +
+                 '" target="_blank">Open in Google Maps &rarr;</a></div>';
+    marker.bindPopup(popupHtml);
+
+    // Label
+    var labelHtml = '<span class="pname">' + p.name + '</span>';
+    if (p.schedule) {
+      var shortSched = p.schedule.split(' — ')[0].split(' (')[0]; // first phrase only
+      labelHtml += '<span class="pwhen">' + dayChips(p.days) + shortSched + '</span>';
+    }
+    marker.bindTooltip(labelHtml, {
+      permanent: true,
+      direction: 'right',
+      offset: [12, 0],
+      className: 'place-label'
+    });
+
+    markers.push({ marker: marker, place: p });
+  });
+
+  // Day filter
+  function applyFilter(day) {
+    markers.forEach(function(m) {
+      var match;
+      if (day === 'all') {
+        match = true;
+      } else if (day === 'none') {
+        match = (m.place.days || []).length === 0;
+      } else {
+        match = (m.place.days || []).indexOf(day) !== -1;
+      }
+      if (match) {
+        if (!map.hasLayer(m.marker)) m.marker.addTo(map);
+      } else {
+        if (map.hasLayer(m.marker)) map.removeLayer(m.marker);
+      }
+    });
+  }
+
+  var filterCtrl = L.control({ position: 'topleft' });
+  filterCtrl.onAdd = function() {
+    var div = L.DomUtil.create('div', 'day-filter');
+    div.innerHTML =
+      '<span style="font-weight:600;margin-right:4px;">View:</span>' +
+      '<button class="day-btn active all" data-day="all">All</button>' +
+      '<button class="day-btn Sat" data-day="Sat">Saturday</button>' +
+      '<button class="day-btn Sun" data-day="Sun">Sunday</button>' +
+      '<button class="day-btn Mon" data-day="Mon">Monday</button>' +
+      '<button class="day-btn none" data-day="none">Not visited</button>';
+    L.DomEvent.disableClickPropagation(div);
+    setTimeout(function() {
+      div.querySelectorAll('.day-btn').forEach(function(btn) {
+        btn.addEventListener('click', function() {
+          div.querySelectorAll('.day-btn').forEach(function(b) {
+            b.classList.remove('active', 'all', 'Sat', 'Sun', 'Mon', 'none');
+            b.classList.add(b.getAttribute('data-day'));
+          });
+          this.classList.add('active');
+          applyFilter(this.getAttribute('data-day'));
+        });
+      });
+      // Re-add the day class so the not-active buttons still have their color hint
+      div.querySelectorAll('.day-btn').forEach(function(b) {
+        b.classList.add(b.getAttribute('data-day'));
+      });
+    }, 0);
+    return div;
+  };
+  filterCtrl.addTo(map);
+
+  // Legend
+  var legend = L.control({ position: 'topright' });
+  legend.onAdd = function() {
+    var div = L.DomUtil.create('div', 'legend');
+    div.innerHTML =
+      '<div style="font-weight:bold;margin-bottom:6px;">Philly Trip Map</div>' +
+      '<div style="font-size:11px;color:#666;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:4px;">Pin color</div>' +
+      '<div class="legend-row"><span class="legend-dot" style="background:#ff7f0e"></span>Hotel / Train</div>' +
+      '<div class="legend-row"><span class="legend-dot" style="background:#d62728"></span>Should Do</div>' +
+      '<div class="legend-row"><span class="legend-dot" style="background:#1f77b4"></span>If Time/Weather</div>' +
+      '<div class="legend-row"><span class="legend-dot" style="background:#2ca02c"></span>Food</div>' +
+      '<div style="font-size:11px;color:#666;text-transform:uppercase;letter-spacing:0.5px;margin:8px 0 4px;">Day chip</div>' +
+      '<div><span class="day-chip Sat">Sat</span> <span class="day-chip Sun">Sun</span> <span class="day-chip Mon">Mon</span></div>' +
+      '<div style="margin-top:8px;font-size:11px;color:#666;">Click any dot for the full schedule.<br>Use the filter (top-left) to isolate one day.</div>';
+    return div;
+  };
+  legend.addTo(map);
+</script>
+</body>
+</html>
